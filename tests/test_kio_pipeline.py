@@ -196,7 +196,10 @@ class PipelineValidator:
         # Knowledge extraction happens inside evaluate() → process_memory()
         kcreated = data.get("knowledge_created", 0)
         kupdated = data.get("knowledge_updated", 0)
-        ok = (kcreated + kupdated) > 0 or True  # knowledge depends on regex extraction matching content
+        # The extractor has a deterministic fallback that stores unmatched
+        # content as a "says" fact. A successful /store + /reason pipeline
+        # should therefore produce at least one knowledge record.
+        ok = (kcreated + kupdated) > 0
         detail = f"knowledge_created={kcreated}, knowledge_updated={kupdated}"
         if not ok:
             return ok, detail + " (no triples extracted — regex patterns may not match)"
