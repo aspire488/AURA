@@ -67,11 +67,9 @@ from app.runtime.browser_ws import router as browser_ws_router
 from app.middleware import RequestMiddleware
 from app.substrate.lifecycle import initialize_substrate, shutdown_substrate
 from app.api.kio import router as kio_router
-from app.runtime.automation_fabric import AutomationFabric, AutomationRequest
 
 from app.tools import register_all as register_tools
 
-automation_fabric = AutomationFabric()
 
 
 @asynccontextmanager
@@ -231,10 +229,11 @@ app.add_api_route("/kio", _kio_endpoint, methods=["POST"], tags=["kio"])
 # Automation Fabric endpoints
 from fastapi import HTTPException
 
-async def dispatch_automation(request: AutomationRequest):
-    """Trigger an n8n workflow execution."""
+async def dispatch_automation(request: dict):
+    """Trigger an n8n workflow execution without making optional automation a boot dependency."""
     try:
-        result = await automation_fabric.dispatch(request)
+        from app.runtime.automation_fabric import AutomationFabric, AutomationRequest
+        result = await AutomationFabric().dispatch(AutomationRequest(**request))
         return {"status": "dispatched", "result": result}
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"n8n dispatch failed: {e}")
@@ -253,7 +252,8 @@ async def ingest_automation(payload: dict):
     # Legacy path: no channel specified
     try:
         # Ingestion performed; event emission removed to avoid invalid EventType
-        observation = await automation_fabric.ingest_observation(
+        from app.runtime.automation_fabric import AutomationFabric
+        observation = await AutomationFabric().ingest_observation(
             payload=payload,
             session_id=payload.get("session_id", ""),
         )
