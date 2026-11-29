@@ -1,0 +1,35 @@
+name: AURA deterministic tests
+
+on:
+  push:
+    branches:
+      - integration-validation
+      - fix/knowledge-verification-ci
+  pull_request:
+    branches:
+      - integration-validation
+
+permissions:
+  contents: read
+
+jobs:
+  knowledge-extractor:
+    name: Knowledge extractor unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install isolated test dependencies
+        run: python -m pip install --upgrade pytest "pydantic>=2.10,<3"
+
+      - name: Run deterministic extractor tests
+        env:
+          PYTHONPATH: backend
+        run: python -m pytest -q tests/test_knowledge_extractor.py
