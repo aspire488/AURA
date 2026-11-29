@@ -115,10 +115,12 @@ class IdentityStore:
         async with get_session() as session:
             try:
                 result = await session.execute(
-                    text("SELECT * FROM identities WHERE aliases @> :alias::jsonb"),
+                    text("SELECT * FROM identities WHERE aliases @> CAST(:alias AS JSONB)"),
                     {"alias": json.dumps([alias])},
                 )
             except Exception:
+                # Clear the failed transaction before attempting the portable fallback.
+                await session.rollback()
                 # If table missing or SQLite, ensure minimal table exists and fallback
                 try:
                     await session.execute(text("CREATE TABLE IF NOT EXISTS identities (identity_id TEXT PRIMARY KEY, display_name TEXT, aliases TEXT, first_seen REAL, last_seen REAL, confidence REAL, metadata TEXT)"))
@@ -127,7 +129,7 @@ class IdentityStore:
                     pass
                 pattern = f"%{alias}%"
                 result = await session.execute(
-                    text("SELECT * FROM identities WHERE aliases LIKE :pattern"),
+                    text("SELECT * FROM identities WHERE CAST(aliases AS TEXT) LIKE :pattern"),
                     {"pattern": pattern},
                 )
                 identities = [self._row_to_identity(row) for row in result.mappings()]
