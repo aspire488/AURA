@@ -9,9 +9,12 @@ Usage: python tests/test_kio_pipeline.py [--base-url http://localhost:8001]
 from __future__ import annotations
 
 import argparse
+import json
+import platform
 import sys
 import time
 import uuid
+from pathlib import Path
 
 import httpx
 
@@ -20,22 +23,23 @@ def _session_id() -> str:
     return f"val_{uuid.uuid4().hex[:8]}"
 
 
-def _run(label: str, fn) -> bool:
+def _run(label: str, fn) -> tuple[bool, str]:
     try:
         ok, detail = fn()
         tag = "PASS" if ok else "FAIL"
         print(f"  [{tag}] {label}" + (f" — {detail}" if detail else ""))
-        return ok
+        return ok, detail
     except Exception as e:
-        print(f"  [FAIL] {label} — {e}")
-        return False
+        detail = f"{type(e).__name__}: {e}"
+        print(f"  [FAIL] {label} — {detail}")
+        return False, detail
 
 
 class PipelineValidator:
     def __init__(self, base_url: str):
         self.base = base_url.rstrip("/")
         self.client = httpx.Client(timeout=120.0)
-        self.results: list[str] = []
+        self.results: list[dict[str, object]] = []
         self.sid = _session_id()
         self._events_before = 0
 
@@ -64,12 +68,28 @@ class PipelineValidator:
             ("15. /store alias works", self.v_store_alias),
         ]
 
-        passed = sum(1 for label, fn in checks if _run(label, fn))
-        total = len(checks)
+        started = time.perf_counter()
+        self.results = []
+        for label, fn in checks:
+            ok, detail = _run(label, fn)
+            self.results.append({"name": label, "passed": ok, "detail": detail})
+        passed = sum(1 for result in self.results if result["passed"])
+        total = len(self.results)
+        duration = round(time.perf_counter() - started, 3)
 
         print(f"\n{'='*60}")
-        print(f"  Results: {passed}/{total} passed")
+        print(f"  Results: {passed}/{total} passed, {total - passed} failed")
         print(f"{'='*60}\n")
+        self.summary = {
+            "target": self.base,
+            "session_id": self.sid,
+            "python_version": platform.python_version(),
+            "duration_seconds": duration,
+            "passed": passed,
+            "failed": total - passed,
+            "skipped": 0,
+            "checks": self.results,
+        }
 
         self.client.close()
         return total - passed
@@ -233,10 +253,16 @@ class PipelineValidator:
 def main():
     parser = argparse.ArgumentParser(description="KIO Pipeline Validation")
     parser.add_argument("--base-url", default="http://localhost:8001", help="Backend URL")
+    parser.add_argument("--json-report", help="Write a machine-readable JSON verification report")
     args = parser.parse_args()
 
     v = PipelineValidator(args.base_url)
     failures = v.run_all()
+    if args.json_report:
+        report_path = Path(args.json_report)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(v.summary, indent=2) + "\n", encoding="utf-8")
+        print(f"JSON report written to {report_path}")
     sys.exit(1 if failures else 0)
 
 
