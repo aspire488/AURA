@@ -165,54 +165,39 @@ class ObservationBeliefSubscriber:
 
 
 class ChallengerSubscriber:
-    """Handles BELIEF_UPDATED events where drift_detected is flagged.
-
-    ponytail: extracts drift info from event payload, delegates to handle_drift_event().
-    """
+    """Resolve flagged belief conflicts through the existing challenger manager."""
 
     async def __call__(self, event: BaseEvent) -> None:
-        from app.runtime.challenger import handle_drift_event
-
         payload = event.payload
         belief_id = payload.get("belief_id", "")
-        if not belief_id:
+        if not belief_id or not payload.get("drift_detected", False):
             return
 
-        drift_detected = payload.get("drift_detected", False)
-        observation_id = payload.get("observation_id", "")
-        old_conf = payload.get("old_confidence", 0.0)
-        new_conf = payload.get("new_confidence", 0.0)
+        from app.challenger.manager import resolve_belief_conflict
 
-        if not drift_detected:
-            return
-
-        report = await handle_drift_event(
+        report = await resolve_belief_conflict(
             belief_id=belief_id,
-            drift_observation_id=observation_id,
-            old_confidence=old_conf,
-            new_confidence=new_conf,
+            drift_observation_id=payload.get("observation_id", ""),
         )
         logger.debug("ChallengerSubscriber report: %s", report)
 
 
 class GoalMonitorSubscriber:
-    """Evaluates active goals on GOAL_UPDATED events.
-
-    ponytail: delegates to evaluate_goals() which checks resolution
-    and dispatches unresolved goals to n8n.
-    """
+    """Observe active-goal state without claiming an unavailable evaluator."""
 
     async def __call__(self, event: BaseEvent) -> None:
-        from app.runtime.goal_monitor import evaluate_goals
+        from app.goal.store import goal_store
 
-        report = await evaluate_goals()
-        logger.debug("GoalMonitorSubscriber report: %s", report)
+        active_goals = await goal_store.list_all(status="active")
+        logger.debug("GoalMonitorSubscriber active goals: %d", len(active_goals))
 
 
 class ProactivitySubscriber:
-    """Delegates to ProactivityManager for autonomous goal/automation generation."""
+    """Collect available deterministic opportunities from the current manager."""
 
     async def __call__(self, event: BaseEvent) -> None:
-        from app.runtime.proactivity_manager import proactivity_manager
-        await proactivity_manager.evaluate(event)
+        from app.proactivity.manager import detect_opportunities
+
+        opportunities = await detect_opportunities()
+        logger.debug("ProactivitySubscriber opportunities: %d", len(opportunities))
 
