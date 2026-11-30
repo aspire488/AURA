@@ -106,7 +106,6 @@ async def process_event(event: BaseEvent) -> None:
         EventType.CODE_EXECUTED,
         EventType.REFLECTION_CREATED,
         EventType.GOAL_UPDATED,
-        EventType.OBSERVATION_INGESTED,
         EventType.KNOWLEDGE_CREATED,
     }
     if event.event_type in strategic:
@@ -163,12 +162,10 @@ async def _trigger_relationship_strength_action(value: float) -> None:
     await repair_orphan_relationships()
 
 async def _trigger_automation_opportunity_action(value: float) -> None:
-    """Dispatch automation via proactivity manager when opportunity high."""
-    from app.runtime.proactivity_manager import proactivity_manager
-    await proactivity_manager._dispatch_automation(
-        category="automation_opportunity",
-        target_node="generic_automation",
-        params={"score": value},
-        session_id="strategic",
-    )
+    """Inspect deterministic opportunities; dispatch is not implemented in this runtime."""
+    from app.proactivity.manager import detect_opportunities
+
+    opportunities = await detect_opportunities()
+    # Keep the score observable without calling a removed automation dispatcher.
+    _ = (value, opportunities)
 
