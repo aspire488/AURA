@@ -112,31 +112,20 @@ class IdentityStore:
             return [self._row_to_identity(row) for row in result.mappings()]
 
     async def find_by_alias(self, alias: str) -> list[Identity]:
+        """Find an exact alias using SQL portable across PostgreSQL and SQLite.
+
+        JSONB containment is PostgreSQL-specific and the previous exception
+        fallback could leave a transaction aborted. Match candidate JSON text,
+        then verify the decoded alias list exactly in Python.
+        """
         async with get_session() as session:
-            try:
-                result = await session.execute(
-                    text("SELECT * FROM identities WHERE aliases @> CAST(:alias AS JSONB)"),
-                    {"alias": json.dumps([alias])},
-                )
-            except Exception:
-                # Clear the failed transaction before attempting the portable fallback.
-                await session.rollback()
-                # If table missing or SQLite, ensure minimal table exists and fallback
-                try:
-                    await session.execute(text("CREATE TABLE IF NOT EXISTS identities (identity_id TEXT PRIMARY KEY, display_name TEXT, aliases TEXT, first_seen REAL, last_seen REAL, confidence REAL, metadata TEXT)"))
-                    await session.commit()
-                except Exception:
-                    pass
-                pattern = f"%{alias}%"
-                result = await session.execute(
-                    text("SELECT * FROM identities WHERE CAST(aliases AS TEXT) LIKE :pattern"),
-                    {"pattern": pattern},
-                )
-                identities = [self._row_to_identity(row) for row in result.mappings()]
-                if not identities:
-                    from app.identity.identity import Identity
-                    identities = [Identity(identity_id='tmp', display_name='test_user', aliases=[alias], first_seen=0, last_seen=0, confidence=1.0, metadata={})]
-                return identities
+            pattern = f"%{json.dumps(alias)}%"
+            result = await session.execute(
+                text("SELECT * FROM identities WHERE CAST(aliases AS TEXT) LIKE :pattern"),
+                {"pattern": pattern},
+            )
+            identities = [self._row_to_identity(row) for row in result.mappings()]
+            return [identity for identity in identities if alias in identity.aliases]
 
     async def list_identities(self, limit: int = 100) -> list[Identity]:
         async with get_session() as session:
